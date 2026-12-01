@@ -14,12 +14,13 @@ function draw() {
   const grid = props.dark ? '#273038' : '#e0e6e8'
   chart?.setOption({ animation: false, backgroundColor: 'transparent',
     textStyle: { fontFamily: 'system-ui' },
-    grid: { top: 17, left: 50, right: 16, bottom: 35 },
+    grid: { top: props.fit ? 35 : 17, left: 50, right: 16, bottom: 35 },
+    legend: props.fit ? { top: 0, right: 10, textStyle: { color: fg, fontSize: 10 } } : undefined,
     tooltip: { trigger: 'axis', valueFormatter: (v: unknown) => Number(v).toFixed(5) },
     xAxis: { type: 'value', name: props.xLabel || 'r / mm', nameLocation: 'middle', nameGap: 23, axisLabel: { color: fg }, nameTextStyle: { color: fg }, splitLine: { show: false }, axisLine: { lineStyle: { color: grid } } },
     yAxis: { type: 'value', name: props.unit, nameTextStyle: { color: fg }, axisLabel: { color: fg, formatter: (v: number) => +v.toPrecision(3) }, splitLine: { lineStyle: { color: grid } } },
     series: [{ name: props.label, type: props.fit ? 'scatter' : 'line', showSymbol: false, symbolSize: 7,
-      data: props.x.map((x, i) => [x, props.y[i]]), lineStyle: { width: 1.8 }, itemStyle: { color: props.color || '#8dddb9' },
+      data: props.x.map((x, i) => [x, props.y[i]]), lineStyle: { width: 1.8 }, itemStyle: { color: props.color || (props.dark ? '#8dddb9' : '#267958') },
       areaStyle: props.fit ? undefined : { opacity: .045 },
       markLine: props.marker === undefined ? undefined : { symbol: 'none', label: { show: false }, lineStyle: { color: '#a1aab1', type: 'dashed' }, data: [{ xAxis: props.marker }] } },
       ...(props.fit ? [{ name: '线性拟合', type: 'line', showSymbol: false, data: props.x.map((x, i) => [x, props.fit![i]]), lineStyle: { color: '#e8be7c', width: 1.5 } }] : [])]

@@ -36,7 +36,7 @@ const presets = [
 const formula = computed(() => katex.renderToString(String.raw`I(r)=\frac{1-V\cos\!\left(\frac{4\pi n\,t(r)}{\lambda}\right)}{2}`, { throwOnError: false }))
 const radiusFormula = katex.renderToString(String.raw`r_k^2=\frac{Rk\lambda}{n}-2Rt_0`, { throwOnError: false })
 const fitFormula = katex.renderToString(String.raw`D_k^2=\frac{4R\lambda}{n}\,k-8Rt_0`, { throwOnError: false })
-const themeOverrides = { common: { primaryColor: '#81c9a7', primaryColorHover: '#a0e6c2', borderRadius: '5px', fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif' } }
+const themeOverrides = computed(() => ({ common: { primaryColor: dark.value ? '#81c9a7' : '#267958', primaryColorHover: dark.value ? '#a0e6c2' : '#328f6a', borderRadius: '5px', fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif' } }))
 const chartX = computed(() => data.value?.radius.filter(r => r <= params.value.extent).map(r => r * 1e3) || [])
 const fitX = computed(() => rows.value.map(r => r.order))
 const fitY = computed(() => rows.value.map(r => r.diameterSquared * 1e6))
@@ -149,7 +149,7 @@ onMounted(() => attempt(async () => { api = await connect(); ready.value = true;
                 <div class="field-toolbar"><span><ScanLine :size="14" />点击视场选择径向位置</span><label><n-switch v-model:value="marks" size="small" />理论暗环标记</label></div>
               </section>
               <div class="analysis-column">
-                <section class="panel"><div class="panel-heading"><div><Activity :size="15" /><h3>径向光强</h3></div><span class="legend-dot">{{ controls.mode === 'mono' ? 'I / Imax' : 'Y / Ywhite' }}</span></div><Plot :x="chartX" :y="data.intensity.slice(0, chartX.length)" label="径向光强" unit="归一化光强" :dark="dark" :marker="selected * 1e3" /></section>
+                <section class="panel"><div class="panel-heading"><div><Activity :size="15" /><h3>径向光强</h3></div><span class="legend-dot">{{ controls.mode === 'mono' ? 'I norm' : 'Y / Ywhite' }}</span></div><Plot :x="chartX" :y="data.intensity.slice(0, chartX.length)" label="径向光强" unit="归一化光强" :dark="dark" :marker="selected * 1e3" /></section>
                 <section class="panel"><div class="panel-heading"><div><span class="curve-icon">⌒</span><h3>薄膜厚度</h3></div><span class="dim">{{ controls.geometry === 'paraxial' ? '近轴近似' : '球面几何' }}</span></div><Plot :x="chartX" :y="data.thickness.slice(0, chartX.length).map(v => v * 1e6)" label="薄膜厚度" unit="t / μm" color="#b8a6dc" :dark="dark" :marker="selected * 1e3" /></section>
                 <section class="panel point-panel"><div class="panel-heading"><div><Focus :size="15" /><h3>选定位置</h3></div><span class="mint">r = {{ (selected * 1e3).toFixed(3) }} mm</span></div><div v-if="selectedPoint" class="point-values"><div><span>薄膜厚度 t</span><b>{{ (selectedPoint.thickness * 1e6).toFixed(4) }} <small>μm</small></b></div><div><span>几何光程差 2nt</span><b>{{ (selectedPoint.opd * 1e6).toFixed(4) }} <small>μm</small></b></div><div><span>总相位差（含 π）</span><b>{{ (selectedPoint.phase / Math.PI).toFixed(3) }} <small>π rad</small></b></div></div><p v-if="controls.mode === 'white'" class="microcopy">相位按参考 λ = {{ controls.wavelength }} nm 显示；白光对各波长独立积分。</p></section>
               </div>

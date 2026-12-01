@@ -37,7 +37,11 @@
 
 ## 自动化构建与发布
 
-持续集成和 Windows 构建记录以本仓库 Actions 页面为准；v0.1.0 标签工作流上传单文件 EXE、SHA256、MIT 许可与 Windows 运行说明。后续在本文件补充已完成的工作流记录。
+首轮发布门槛已经完成：
+
+- [CI #46567090243](https://github.com/luqie0106/NewtonLab/actions/runs/46567090243)：通过，Python 25 项测试、TypeScript 检查、前端生产构建，耗时 50 秒。
+- [Windows x64 构建 #46567085998](https://github.com/luqie0106/NewtonLab/actions/runs/46567085998)：通过，Windows Server 2022 runner 完成依赖安装、前端构建、Python 测试、PyInstaller 单文件打包与 Artifacts 上传，耗时 2 分 22 秒。
+- 正式发行从 v0.1.0 标签提交重新构建，EXE、SHA256、MIT 许可与 Windows 运行说明在 [Release](https://github.com/luqie0106/NewtonLab/releases/tag/v0.1.0) 中查看；构建记录见 [Actions](https://github.com/luqie0106/NewtonLab/actions/workflows/build.yml)。
 
 ## 尚未验证
 

@@ -123,7 +123,7 @@ def exercise():
           clickText('干涉仿真');
           document.querySelector('[aria-label="切换深浅主题"]').click();
           await waitFor(() => document.documentElement.dataset.theme==='light' && document.querySelector('.optical-field'));
-          await new Promise(requestAnimationFrame);
+          await new Promise(resolve => setTimeout(resolve, 400));
           return true;
         """)
         snapshot("simulation-light.png")
