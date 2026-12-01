@@ -44,3 +44,4 @@
 - `scripts/desktop_smoke.py` 增加 21 次快速调参，验证最多一个并发仿真请求，并将最终显示像素与最后参数的独立新计算逐值比较。
 - macOS 使用 Xcode Command Line Tools；Windows Actions 使用 MSVC。`python -m pip install -e .` 编译当前 Python ABI 的原生模块；PyInstaller 显式收集 `_native`。
 - Windows 性能与真实 GUI 仍待实机验证；macOS 数据不能代表所有机器。
+- Windows 构建后执行打包 EXE 的 `--self-test`：从中文文件夹启动，无 GUI 加载原生扩展，检查单色 / 白光 PNG、六项物理验证并写入中文文件名 JSON。此项保护 `.pyd` / Pillow 等打包依赖与 Unicode 文件访问，仍不等于 Windows GUI 验收。

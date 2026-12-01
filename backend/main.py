@@ -21,11 +21,30 @@ def create_window(dev=False):
 
 
 def main():
-    import webview
     parser = argparse.ArgumentParser(description="NewtonLab desktop")
     parser.add_argument("--dev", action="store_true", help="Load local Vite dev server")
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--self-test", metavar="JSON_PATH", help="Verify packaged native kernels without opening a GUI")
     args = parser.parse_args()
+    if args.self_test:
+        import json
+        from dataclasses import asdict
+        from backend.physics.model import Parameters
+        from backend import _native
+        import numpy as np
+        # This path executes inside the actual frozen EXE in Windows CI.
+        np.testing.assert_array_equal(_native.rasterize(np.full((2, 3), 127, dtype=np.uint8), 8), 127)
+        api = Api()
+        for mode in ("mono", "white"):
+            frame = api.simulate(asdict(Parameters(mode=mode)))
+            if frame["centerIntensity"] != 0 or not frame["image"].startswith("data:image/png;base64,"):
+                raise RuntimeError(f"Native render failed for {mode}")
+        if not all(item["passed"] for item in api.validate()):
+            raise RuntimeError("Physics validation failed")
+        Path(args.self_test).write_text(json.dumps({"passed": True, "frozen": bool(getattr(sys, "frozen", False)),
+            "nativeRaster": True, "monoAndWhiteRender": True, "validationCases": 6}), encoding="utf-8")
+        return
+    import webview
     create_window(args.dev)
     # pywebview serves only static bundled files on a private loopback port.
     # No independent server or HTTP API is used.
