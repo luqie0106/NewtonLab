@@ -46,6 +46,16 @@ def test_native_concurrent_frames_are_independent():
         np.testing.assert_array_equal(a, e)
 
 
+@pytest.mark.parametrize("mode", ["mono", "white"])
+def test_quadrant_mirroring_preserves_every_full_resolution_pixel(mode):
+    _, _, rgb = radial_profile(Parameters(mode=mode))
+    full = _native.rasterize(rgb)
+    quarter = _native.rasterize(rgb, 1024, quadrant=True)
+    bottom = np.concatenate([quarter[:, ::-1], quarter], axis=1)
+    restored = np.concatenate([bottom[::-1], bottom], axis=0)
+    np.testing.assert_array_equal(restored, full)
+
+
 def test_native_boundary_validation():
     with pytest.raises(ValueError):
         _native.rasterize(np.zeros((8, 4), dtype=np.uint8))

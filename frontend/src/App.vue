@@ -14,12 +14,13 @@ const controls = reactive({ ...defaults })
 const si = (value: number, scale: number) => Number((value * scale).toPrecision(12))
 const params = computed<Parameters>(() => ({ ...controls, wavelength: si(controls.wavelength, 1e-9), gap: si(controls.gap, 1e-6), extent: si(controls.extent, 1e-3), geometry: controls.geometry as Parameters['geometry'], mode: controls.mode as Parameters['mode'] }))
 const dark = ref(localStorage.getItem('theme') !== 'light')
-const tab = ref('simulation'), data = shallowRef<Simulation>(), busy = ref(false), ready = ref(false)
+const tab = ref('simulation'), data = shallowRef<Simulation>(), plotData = shallowRef<Simulation>(), busy = ref(false), ready = ref(false)
+const dragging = ref(false)
 const error = ref(''), notice = ref(''), selected = ref(.001), selectedPoint = ref<Point>()
 const marks = ref(false), order = ref(1), noise = ref(0), rows = ref<Reading[]>([]), fitResult = ref<Fit>()
 const target = ref('curvature'), checks = ref<Validation[]>([]), preset = ref('standard')
 const image = ref<InstanceType<typeof Interference>>(), fitPlot = ref<InstanceType<typeof Plot>>()
-let api: Bridge, revision = 0, timer: ReturnType<typeof setTimeout>, inFlight = false, requested = false
+let api: Bridge, revision = 0, timer: ReturnType<typeof setTimeout> | undefined, inFlight = false, requested = false, lastPlot = 0
 const parametersList = [
   { key: 'wavelength', name: '入射光波长', symbol: 'λ', unit: 'nm', min: 380, max: 780, step: .1 },
   { key: 'curvature', name: '透镜曲率半径', symbol: 'R', unit: 'm', min: .2, max: 5, step: .01 },
@@ -37,9 +38,9 @@ const formula = computed(() => katex.renderToString(String.raw`I(r)=\frac{1-V\co
 const radiusFormula = katex.renderToString(String.raw`r_k^2=\frac{Rk\lambda}{n}-2Rt_0`, { throwOnError: false })
 const fitFormula = katex.renderToString(String.raw`D_k^2=\frac{4R\lambda}{n}\,k-8Rt_0`, { throwOnError: false })
 const themeOverrides = computed(() => ({ common: { primaryColor: dark.value ? '#81c9a7' : '#267958', primaryColorHover: dark.value ? '#a0e6c2' : '#328f6a', borderRadius: '5px', fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif' } }))
-const chartX = computed(() => data.value?.radius.filter(r => r <= params.value.extent).map(r => r * 1e3) || [])
-const chartLight = computed(() => data.value?.intensity.slice(0, chartX.value.length) || [])
-const chartThickness = computed(() => data.value?.thickness.slice(0, chartX.value.length).map(v => v * 1e6) || [])
+const chartX = computed(() => plotData.value?.radius.filter(r => r <= plotData.value!.parameters.extent).map(r => r * 1e3) || [])
+const chartLight = computed(() => plotData.value?.intensity.slice(0, chartX.value.length) || [])
+const chartThickness = computed(() => plotData.value?.thickness.slice(0, chartX.value.length).map(v => v * 1e6) || [])
 const fitX = computed(() => rows.value.map(r => r.order))
 const fitY = computed(() => rows.value.map(r => r.diameterSquared * 1e6))
 const fitLine = computed(() => fitResult.value ? fitX.value.map(k => (fitResult.value!.slope * k + fitResult.value!.intercept) * 1e6) : undefined)
@@ -47,9 +48,18 @@ const firstRing = computed(() => data.value?.rings.find(r => r.dark !== null && 
 
 watch(dark, value => { localStorage.setItem('theme', value ? 'dark' : 'light'); document.documentElement.dataset.theme = value ? 'dark' : 'light' }, { immediate: true })
 watch(params, () => {
-  revision++; busy.value = true; rows.value = []; fitResult.value = undefined
-  clearTimeout(timer); timer = setTimeout(simulate, 16)
+  revision++; busy.value = true
+  if (rows.value.length) rows.value = []
+  fitResult.value = undefined
+  requested = true
+  // Throttle, not trailing debounce: continuous input must not starve frame production.
+  if (!inFlight && timer === undefined) timer = setTimeout(() => { timer = undefined; void simulate() }, 16)
 })
+function endDrag() {
+  dragging.value = false
+  clearTimeout(timer); timer = undefined
+  void simulate()
+}
 watch(target, () => { fitResult.value = undefined })
 async function attempt(action: () => Promise<void>) {
   error.value = ''; notice.value = ''
@@ -67,9 +77,15 @@ async function simulate() {
       busy.value = true
       try {
         const result = await api.simulate(p)
-        if (version !== revision) continue
+        // Ordered intermediate frames remain useful while dragging. On release,
+        // only the exact latest revision is accepted and all plots are refreshed.
+        if (version !== revision && !dragging.value) continue
         data.value = result
-        await selectRadius(Math.min(selected.value, p.extent * .999))
+        if (!dragging.value || performance.now() - lastPlot > 100) {
+          plotData.value = result
+          lastPlot = performance.now()
+        }
+        if (!dragging.value) await selectRadius(Math.min(selected.value, p.extent * .999))
         error.value = ''
       } catch (e) { if (version === revision) error.value = String(e) }
       finally { if (version === revision) busy.value = false }
@@ -141,7 +157,7 @@ onMounted(() => attempt(async () => { api = await connect(); ready.value = true;
           <div class="light-selector"><button :class="{ selected: controls.mode === 'mono' }" @click="controls.mode = 'mono'">单色光</button><button :class="{ selected: controls.mode === 'white' }" @click="controls.mode = 'white'">白光</button></div>
           <div v-for="p in parametersList" :key="p.key" class="parameter" :class="{ muted: p.key === 'wavelength' && controls.mode === 'white' }">
             <label :for="p.key"><span><i>{{ p.symbol }}</i>{{ p.name }}</span><span class="unit">{{ p.unit }}</span></label>
-            <div class="parameter-input"><n-slider :value="controls[p.key]" :min="p.min" :max="p.max" :step="p.step" :disabled="p.key === 'wavelength' && controls.mode === 'white'" :aria-label="p.name" @update:value="v => controls[p.key] = v" /><n-input-number :id="p.key" :value="controls[p.key]" :min="p.min" :max="p.max" :step="p.step" :show-button="false" size="small" :disabled="p.key === 'wavelength' && controls.mode === 'white'" :aria-label="p.name" @update:value="v => { if(v !== null) controls[p.key] = v }" /></div>
+            <div class="parameter-input"><n-slider :value="controls[p.key]" :min="p.min" :max="p.max" :step="p.step" :disabled="p.key === 'wavelength' && controls.mode === 'white'" :aria-label="p.name" @dragstart="dragging = true" @dragend="endDrag" @update:value="v => controls[p.key] = v" /><n-input-number :id="p.key" :value="controls[p.key]" :min="p.min" :max="p.max" :step="p.step" :show-button="false" size="small" :disabled="p.key === 'wavelength' && controls.mode === 'white'" :aria-label="p.name" @update:value="v => { if(v !== null) controls[p.key] = v }" /></div>
             <div v-if="p.key === 'wavelength' && controls.mode === 'mono'" class="laser-presets"><button v-for="v in [405, 532, 589.3, 632.8]" :key="v" @click="controls.wavelength = v" :class="{ chosen: controls.wavelength === v }">{{ v }}</button></div>
           </div>
           <div class="geometry-control"><span>厚度模型</span><n-select v-model:value="controls.geometry" size="small" :options="[{ label: '近轴近似', value: 'paraxial' }, { label: '精确球面', value: 'spherical' }]" aria-label="厚度模型" /></div>

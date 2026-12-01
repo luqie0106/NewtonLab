@@ -3,7 +3,7 @@ export interface Parameters {
   visibility: number; geometry: 'paraxial' | 'spherical'; mode: 'mono' | 'white';
 }
 export interface Simulation {
-  parameters: Parameters; image: string; radius: number[];
+  parameters: Parameters; image: string; imageLayout: 'quadrant'; radius: number[];
   intensity: number[]; thickness: number[]; centerIntensity: number; pixelPitch: number;
   rings: {order: number; dark: number | null; bright: number | null}[];
 }

@@ -15,7 +15,15 @@ async function draw() {
   try {
     await image.decode()
     if (version !== generation) return
-    canvas.value?.getContext('2d')?.drawImage(image, 0, 0)
+    const ctx = canvas.value?.getContext('2d')
+    if (!ctx) return
+    ctx.save()
+    ctx.imageSmoothingEnabled = false
+    ctx.translate(512, 512)
+    for (const [x, y] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+      ctx.save(); ctx.scale(x, y); ctx.drawImage(image, 0, 0); ctx.restore()
+    }
+    ctx.restore()
     painted.value = true
   } catch (e) {
     if (version === generation) emit('error', `干涉图像解码失败：${String(e)}`)
@@ -28,7 +36,7 @@ function click(e: MouseEvent) {
 }
 watch(() => props.data.image, draw, { immediate: true, flush: 'post' })
 onBeforeUnmount(() => { generation++ })
-defineExpose({ png: () => props.data.image })
+defineExpose({ png: () => canvas.value!.toDataURL('image/png') })
 </script>
 <template>
   <div class="optical-field" :class="{ measuring }">

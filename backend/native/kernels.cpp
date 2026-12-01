@@ -59,34 +59,39 @@ Doubles integrate_spectrum(Doubles opd, Doubles wavelengths, Doubles cmf, double
 struct RadialMap {
     std::vector<std::uint32_t> index;
     std::vector<double> fraction;
-    RadialMap(int size, int count) : index(size * size), fraction(size * size) {
+    RadialMap(int size, int count, bool quadrant = false)
+        : index((quadrant ? size / 2 : size) * (quadrant ? size / 2 : size)), fraction(index.size()) {
         // r / (sqrt(2)*extent) is independent of physical field extent.
         const double scale = std::sqrt(2.) * (count - 1) / size;
-        for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
-            const double dx = x + .5 - size * .5, dy = y + .5 - size * .5;
+        const int side = quadrant ? size / 2 : size;
+        const double origin = quadrant ? .5 : .5 - size * .5;
+        for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+            const double dx = x + origin, dy = y + origin;
             const double t = std::sqrt(dx * dx + dy * dy) * scale;
             const auto i = std::min(static_cast<int>(t), count - 2);
-            const auto offset = y * size + x;
+            const auto offset = y * side + x;
             index[offset] = i;
             fraction[offset] = t - i;
         }
     }
 };
 
-Bytes rasterize(Bytes rgb, int size) {
+Bytes rasterize(Bytes rgb, int size, bool quadrant) {
     if (rgb.ndim() != 2 || rgb.shape(1) != 3 || rgb.shape(0) < 2 || rgb.shape(0) > 65537 ||
-        size < 2 || size > 2048)
+        size < 2 || size > 2048 || (quadrant && size % 2))
         throw std::invalid_argument("Expected 2..65537 RGB samples and image size 2..2048");
     const auto count = static_cast<int>(rgb.shape(0));
     const auto *source = rgb.data();
-    Bytes output({py::ssize_t(size), py::ssize_t(size), py::ssize_t(3)});
+    const auto side = quadrant ? size / 2 : size;
+    Bytes output({py::ssize_t(side), py::ssize_t(side), py::ssize_t(3)});
     auto *pixels = output.mutable_data();
     {
         py::gil_scoped_release release;
         // Thread-safe initialization; map is immutable, all frame buffers are per call.
         static const RadialMap standard(1024, 8193);
+        static const RadialMap quarter(1024, 8193, true);
         const auto render = [&](const RadialMap &map) {
-            for (int p = 0; p < size * size; ++p) {
+            for (int p = 0; p < side * side; ++p) {
                 const auto i = map.index[p] * 3;
                 const double a = map.fraction[p];
                 for (int c = 0; c < 3; ++c)
@@ -94,8 +99,8 @@ Bytes rasterize(Bytes rgb, int size) {
                         std::nearbyint(source[i + c] * (1 - a) + source[i + 3 + c] * a));
             }
         };
-        if (size == 1024 && count == 8193) render(standard);
-        else render(RadialMap(size, count));
+        if (size == 1024 && count == 8193) render(quadrant ? quarter : standard);
+        else render(RadialMap(size, count, quadrant));
     }
     return output;
 }
@@ -104,5 +109,5 @@ PYBIND11_MODULE(_native, m) {
     m.doc() = "NewtonLab C++17 compute kernels (GIL released during numeric work)";
     m.def("integrate_spectrum", &integrate_spectrum, py::arg("opd").noconvert(),
           py::arg("wavelengths").noconvert(), py::arg("cmf").noconvert(), py::arg("visibility"));
-    m.def("rasterize", &rasterize, py::arg("rgb").noconvert(), py::arg("size") = 1024);
+    m.def("rasterize", &rasterize, py::arg("rgb").noconvert(), py::arg("size") = 1024, py::arg("quadrant") = false);
 }

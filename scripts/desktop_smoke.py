@@ -144,7 +144,9 @@ def exercise():
           const p={wavelength:632.8e-9,curvature:1,index:1,gap:0,extent:.003,visibility:1,geometry:'paraxial',mode:'mono'};
           const expected=await original(p), image=new Image(); image.src=expected.image; await image.decode();
           const scratch=document.createElement('canvas');scratch.width=scratch.height=1024;
-          const ctx=scratch.getContext('2d');ctx.drawImage(image,0,0);
+          const ctx=scratch.getContext('2d');
+          ctx.translate(512,512);ctx.imageSmoothingEnabled=false;
+          for(const [x,y] of [[1,1],[-1,1],[-1,-1],[1,-1]]){ctx.save();ctx.scale(x,y);ctx.drawImage(image,0,0);ctx.restore()}
           const wanted=ctx.getImageData(0,0,1024,1024).data;
           const actual=document.querySelector('.optical-field canvas').getContext('2d').getImageData(0,0,1024,1024).data;
           if(!actual.every((v,i)=>v===wanted[i])) throw Error('Stale image after rapid parameter changes');

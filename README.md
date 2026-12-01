@@ -60,7 +60,7 @@ Vue 3 + TypeScript + Naive UI
             ↕ pywebview JavaScript–Python Bridge（JSON / SI）
 Python + NumPy + SciPy + C++17 / pybind11
   ├─ Python：薄膜几何、相位、CIE 色匹配
-  ├─ C++：81 波段光谱积分、1024² 像素插值（释放 GIL）
+  ├─ C++：81 波段光谱积分、对称象限像素插值（释放 GIL）
   ├─ Pillow：无损 PNG 编码
   └─ 数值极小值、虚拟标尺、线性回归
 ```
@@ -99,6 +99,7 @@ npm run build
 cd ..
 python -m scripts.desktop_smoke # macOS 实际 WKWebView 验收及截图
 python -m scripts.benchmark_ui  # 真实点击到绘制延迟、主线程帧间隔
+python -m scripts.benchmark_drag # 持续拖动刷新率与最终帧像素校验
 ```
 
 桌面验收脚本加载生产构建并调用真实 Python 桥接；自动化导出时只替换系统保存对话框的路径选择。导出的 PNG、CSV、JSON 和验收 JSON 在被 Git 忽略的 `artifacts/` 中。
@@ -114,7 +115,7 @@ Windows 本地构建：需要 Visual Studio 2022 Build Tools 的 C++ 工作负�
 
 ## 验收与已知限制
 
-详见 [初版物理验收记录](docs/acceptance.md) 与 [v0.1.1 性能重构实测](docs/performance.md)。macOS 同机实测单色切换从 1396 ms 降至 69 ms，白光调参从 1470 ms 降至 71 ms；不是 Windows 性能承诺。
+详见 [初版物理验收记录](docs/acceptance.md) 与 [v0.1.1 性能重构实测](docs/performance.md)。macOS 同机实测单色切换从 1396 ms 降至 37 ms，白光调参从 1470 ms 降至 40 ms；连续拖动约 55 次画面更新每秒，松开 36–40 ms 后最终像素与参数一致。这些数据不是 Windows 性能承诺。
 
 - 物理模型忽略多次反射、玻璃色散、吸收、衍射、有限光源角度和像差；可见度独立指定，并非完整 Fresnel 光学系统。
 - 白光用等能光源 E 与近似色匹配，未模拟显示器校准；有限 5 nm 光谱采样在很大光程差下可能产生残余色纹。白光预设的小视场更适合演示。

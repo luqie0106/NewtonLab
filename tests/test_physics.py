@@ -112,10 +112,10 @@ def test_bridge_json_contract_and_si_units():
     api = Api()
     p = Parameters(wavelength=532e-9, gap=.1e-6, extent=2e-3)
     data = json.loads(json.dumps(api.simulate(asdict(p)), allow_nan=False))
-    assert set(data) == {"parameters", "image", "radius", "intensity", "thickness", "rings", "centerIntensity", "pixelPitch"}
+    assert set(data) == {"parameters", "image", "imageLayout", "radius", "intensity", "thickness", "rings", "centerIntensity", "pixelPitch"}
     assert data["image"].startswith("data:image/png;base64,")
     image = Image.open(BytesIO(base64.b64decode(data["image"].split(",", 1)[1])))
-    assert image.size == (1024, 1024)
+    assert image.size == (512, 512) and data["imageLayout"] == "quadrant"
     assert data["radius"][-1] == pytest.approx(math.sqrt(2) * .002)
     assert data["thickness"][0] == pytest.approx(.1e-6)
     rows = api.auto_measure(asdict(p), 0)
