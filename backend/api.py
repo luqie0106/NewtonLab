@@ -5,13 +5,14 @@ import io
 import json
 from pathlib import Path
 
-from .physics.model import Parameters, point, profile, validation
+from .physics.model import Parameters, point, validation
 from .physics.measurement import auto_measure, fit, measure
+from .physics.render import render
 
 
 class Api:
     def simulate(self, parameters):
-        return profile(Parameters(**parameters))
+        return render(Parameters(**parameters))
 
     def inspect_point(self, parameters, radius):
         return point(Parameters(**parameters), radius)

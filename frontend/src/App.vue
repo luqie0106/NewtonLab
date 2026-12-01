@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import { NConfigProvider, NSlider, NInputNumber, NSelect, NSwitch, darkTheme } from 'naive-ui'
 import { Aperture, ArrowUpRight, ChevronRight, Download, FlaskConical, Focus, Moon, RotateCcw, Ruler, ScanLine, Sun, Check, ArrowRight, Activity } from 'lucide-vue-next'
 import katex from 'katex'
@@ -14,12 +14,12 @@ const controls = reactive({ ...defaults })
 const si = (value: number, scale: number) => Number((value * scale).toPrecision(12))
 const params = computed<Parameters>(() => ({ ...controls, wavelength: si(controls.wavelength, 1e-9), gap: si(controls.gap, 1e-6), extent: si(controls.extent, 1e-3), geometry: controls.geometry as Parameters['geometry'], mode: controls.mode as Parameters['mode'] }))
 const dark = ref(localStorage.getItem('theme') !== 'light')
-const tab = ref('simulation'), data = ref<Simulation>(), busy = ref(false), ready = ref(false)
+const tab = ref('simulation'), data = shallowRef<Simulation>(), busy = ref(false), ready = ref(false)
 const error = ref(''), notice = ref(''), selected = ref(.001), selectedPoint = ref<Point>()
 const marks = ref(false), order = ref(1), noise = ref(0), rows = ref<Reading[]>([]), fitResult = ref<Fit>()
 const target = ref('curvature'), checks = ref<Validation[]>([]), preset = ref('standard')
 const image = ref<InstanceType<typeof Interference>>(), fitPlot = ref<InstanceType<typeof Plot>>()
-let api: Bridge, revision = 0, timer: ReturnType<typeof setTimeout>
+let api: Bridge, revision = 0, timer: ReturnType<typeof setTimeout>, inFlight = false, requested = false
 const parametersList = [
   { key: 'wavelength', name: '入射光波长', symbol: 'λ', unit: 'nm', min: 380, max: 780, step: .1 },
   { key: 'curvature', name: '透镜曲率半径', symbol: 'R', unit: 'm', min: .2, max: 5, step: .01 },
@@ -38,6 +38,8 @@ const radiusFormula = katex.renderToString(String.raw`r_k^2=\frac{Rk\lambda}{n}-
 const fitFormula = katex.renderToString(String.raw`D_k^2=\frac{4R\lambda}{n}\,k-8Rt_0`, { throwOnError: false })
 const themeOverrides = computed(() => ({ common: { primaryColor: dark.value ? '#81c9a7' : '#267958', primaryColorHover: dark.value ? '#a0e6c2' : '#328f6a', borderRadius: '5px', fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif' } }))
 const chartX = computed(() => data.value?.radius.filter(r => r <= params.value.extent).map(r => r * 1e3) || [])
+const chartLight = computed(() => data.value?.intensity.slice(0, chartX.value.length) || [])
+const chartThickness = computed(() => data.value?.thickness.slice(0, chartX.value.length).map(v => v * 1e6) || [])
 const fitX = computed(() => rows.value.map(r => r.order))
 const fitY = computed(() => rows.value.map(r => r.diameterSquared * 1e6))
 const fitLine = computed(() => fitResult.value ? fitX.value.map(k => (fitResult.value!.slope * k + fitResult.value!.intercept) * 1e6) : undefined)
@@ -46,7 +48,7 @@ const firstRing = computed(() => data.value?.rings.find(r => r.dark !== null && 
 watch(dark, value => { localStorage.setItem('theme', value ? 'dark' : 'light'); document.documentElement.dataset.theme = value ? 'dark' : 'light' }, { immediate: true })
 watch(params, () => {
   revision++; busy.value = true; rows.value = []; fitResult.value = undefined
-  clearTimeout(timer); timer = setTimeout(simulate, 90)
+  clearTimeout(timer); timer = setTimeout(simulate, 16)
 })
 watch(target, () => { fitResult.value = undefined })
 async function attempt(action: () => Promise<void>) {
@@ -55,16 +57,24 @@ async function attempt(action: () => Promise<void>) {
 }
 async function simulate() {
   if (!api) return
-  const version = revision, p = { ...params.value }
-  busy.value = true
+  requested = true
+  if (inFlight) return
+  inFlight = true
   try {
-    const result = await api.simulate(p)
-    if (version !== revision) return
-    data.value = result
-    await selectRadius(Math.min(selected.value, p.extent * .999))
-    error.value = ''
-  } catch (e) { if (version === revision) error.value = String(e) }
-  finally { if (version === revision) busy.value = false }
+    while (requested) {
+      requested = false
+      const version = revision, p = { ...params.value }
+      busy.value = true
+      try {
+        const result = await api.simulate(p)
+        if (version !== revision) continue
+        data.value = result
+        await selectRadius(Math.min(selected.value, p.extent * .999))
+        error.value = ''
+      } catch (e) { if (version === revision) error.value = String(e) }
+      finally { if (version === revision) busy.value = false }
+    }
+  } finally { inFlight = false }
 }
 async function selectRadius(radius: number) {
   selected.value = radius
@@ -111,13 +121,13 @@ onMounted(() => attempt(async () => { api = await connect(); ready.value = true;
   <n-config-provider :theme="dark ? darkTheme : null" :theme-overrides="themeOverrides">
     <div class="app-shell">
       <header class="topbar">
-        <div class="brand"><div class="brand-icon"><Aperture :size="26" /></div><strong>Newton<span>Lab</span><small>光学虚拟实验室</small></strong><span class="version">v0.1.0</span></div>
+        <div class="brand"><div class="brand-icon"><Aperture :size="26" /></div><strong>Newton<span>Lab</span><small>光学虚拟实验室</small></strong><span class="version">v0.1.1</span></div>
         <nav aria-label="实验工作模式">
           <button :class="{ active: tab === 'simulation' }" @click="tab = 'simulation'"><Focus :size="16" />干涉仿真</button>
           <button :class="{ active: tab === 'measurement' }" @click="tab = 'measurement'"><Ruler :size="16" />虚拟测量</button>
           <button :class="{ active: tab === 'validation' }" @click="tab = 'validation'"><FlaskConical :size="16" />理论验证</button>
         </nav>
-        <div class="top-actions"><button class="icon-button" aria-label="切换深浅主题" @click="dark = !dark"><Sun v-if="dark" :size="18" /><Moon v-else :size="18" /></button><button class="button subtle" :disabled="!data" @click="save('NewtonLab-experiment.json', JSON.stringify({ version: '0.1.0', units: 'SI', parameters: params, measurements: rows, fit: fitResult }, null, 2))"><Download :size="15" />导出实验</button></div>
+        <div class="top-actions"><button class="icon-button" aria-label="切换深浅主题" @click="dark = !dark"><Sun v-if="dark" :size="18" /><Moon v-else :size="18" /></button><button class="button subtle" :disabled="!data" @click="save('NewtonLab-experiment.json', JSON.stringify({ version: '0.1.1', units: 'SI', parameters: params, measurements: rows, fit: fitResult }, null, 2))"><Download :size="15" />导出实验</button></div>
       </header>
 
       <div class="workspace">
@@ -145,12 +155,12 @@ onMounted(() => attempt(async () => { api = await connect(); ready.value = true;
           <template v-if="data && tab !== 'validation'">
             <div class="simulation-grid">
               <section class="panel image-panel"><div class="panel-heading"><div><span class="panel-number">01</span><h3>干涉视场</h3><span class="tag">{{ controls.mode === 'mono' ? '单色光' : '白光积分' }}</span></div><button class="icon-button" title="保存干涉图 PNG" aria-label="保存干涉图 PNG" @click="save('NewtonLab-interference.png', image!.png())"><Download :size="16" /></button></div>
-                <Interference ref="image" :data="data" :selected="selected" :marks="marks" :measuring="tab === 'measurement'" @select="r => attempt(() => selectRadius(r))" />
+                <Interference ref="image" :data="data" :selected="selected" :marks="marks" :measuring="tab === 'measurement'" @select="r => attempt(() => selectRadius(r))" @error="message => error = message" />
                 <div class="field-toolbar"><span><ScanLine :size="14" />点击视场选择径向位置</span><label><n-switch v-model:value="marks" size="small" />理论暗环标记</label></div>
               </section>
               <div class="analysis-column">
-                <section class="panel"><div class="panel-heading"><div><Activity :size="15" /><h3>径向光强</h3></div><span class="legend-dot">{{ controls.mode === 'mono' ? 'I norm' : 'Y / Ywhite' }}</span></div><Plot :x="chartX" :y="data.intensity.slice(0, chartX.length)" label="径向光强" unit="归一化光强" :dark="dark" :marker="selected * 1e3" /></section>
-                <section class="panel"><div class="panel-heading"><div><span class="curve-icon">⌒</span><h3>薄膜厚度</h3></div><span class="dim">{{ controls.geometry === 'paraxial' ? '近轴近似' : '球面几何' }}</span></div><Plot :x="chartX" :y="data.thickness.slice(0, chartX.length).map(v => v * 1e6)" label="薄膜厚度" unit="t / μm" color="#b8a6dc" :dark="dark" :marker="selected * 1e3" /></section>
+                <section class="panel"><div class="panel-heading"><div><Activity :size="15" /><h3>径向光强</h3></div><span class="legend-dot">{{ controls.mode === 'mono' ? 'I norm' : 'Y / Ywhite' }}</span></div><Plot :x="chartX" :y="chartLight" label="径向光强" unit="归一化光强" :dark="dark" :marker="selected * 1e3" /></section>
+                <section class="panel"><div class="panel-heading"><div><span class="curve-icon">⌒</span><h3>薄膜厚度</h3></div><span class="dim">{{ controls.geometry === 'paraxial' ? '近轴近似' : '球面几何' }}</span></div><Plot :x="chartX" :y="chartThickness" label="薄膜厚度" unit="t / μm" color="#b8a6dc" :dark="dark" :marker="selected * 1e3" /></section>
                 <section class="panel point-panel"><div class="panel-heading"><div><Focus :size="15" /><h3>选定位置</h3></div><span class="mint">r = {{ (selected * 1e3).toFixed(3) }} mm</span></div><div v-if="selectedPoint" class="point-values"><div><span>薄膜厚度 t</span><b>{{ (selectedPoint.thickness * 1e6).toFixed(4) }} <small>μm</small></b></div><div><span>几何光程差 2nt</span><b>{{ (selectedPoint.opd * 1e6).toFixed(4) }} <small>μm</small></b></div><div><span>总相位差（含 π）</span><b>{{ (selectedPoint.phase / Math.PI).toFixed(3) }} <small>π rad</small></b></div></div><p v-if="controls.mode === 'white'" class="microcopy">相位按参考 λ = {{ controls.wavelength }} nm 显示；白光对各波长独立积分。</p></section>
               </div>
             </div>

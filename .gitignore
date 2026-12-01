@@ -11,3 +11,6 @@ __pycache__/
 .playwright-cli/
 artifacts/
 *.log
+*.so
+*.pyd
+*.egg-info/

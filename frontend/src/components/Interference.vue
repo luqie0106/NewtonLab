@@ -1,36 +1,38 @@
 <script setup lang="ts">
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import type { Simulation } from '../types'
 const props = defineProps<{ data: Simulation; selected: number; marks: boolean; measuring: boolean }>()
-const emit = defineEmits<{ select: [radius: number] }>()
+const emit = defineEmits<{ select: [radius: number]; error: [message: string] }>()
 const canvas = ref<HTMLCanvasElement>()
+const painted = ref(false)
 const ring = computed(() => props.selected / props.data.parameters.extent * 50)
-function draw() {
-  const ctx = canvas.value?.getContext('2d')
-  if (!ctx) return
-  const size = 1024, image = ctx.createImageData(size, size)
-  const { rgb, radiusMax, parameters } = props.data
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const radius = Math.hypot(x + .5 - size / 2, y + .5 - size / 2) * 2 * parameters.extent / size
-    const t = radius / radiusMax * (rgb.length - 1)
-    const i = Math.floor(t), a = t - i, offset = (y * size + x) * 4
-    for (let c = 0; c < 3; c++) image.data[offset + c] = rgb[i][c] * (1 - a) + rgb[Math.min(i + 1, rgb.length - 1)][c] * a
-    image.data[offset + 3] = 255
+let generation = 0
+async function draw() {
+  const version = ++generation
+  painted.value = false
+  const image = new Image()
+  image.src = props.data.image
+  try {
+    await image.decode()
+    if (version !== generation) return
+    canvas.value?.getContext('2d')?.drawImage(image, 0, 0)
+    painted.value = true
+  } catch (e) {
+    if (version === generation) emit('error', `干涉图像解码失败：${String(e)}`)
   }
-  ctx.putImageData(image, 0, 0)
 }
 function click(e: MouseEvent) {
   const rect = canvas.value!.getBoundingClientRect()
   const r = Math.hypot((e.clientX - rect.left) / rect.width - .5, (e.clientY - rect.top) / rect.height - .5) * 2 * props.data.parameters.extent
   emit('select', Math.min(r, props.data.parameters.extent * .999))
 }
-onMounted(draw)
-watch(() => props.data, draw)
-defineExpose({ png: () => canvas.value!.toDataURL('image/png') })
+watch(() => props.data.image, draw, { immediate: true, flush: 'post' })
+onBeforeUnmount(() => { generation++ })
+defineExpose({ png: () => props.data.image })
 </script>
 <template>
   <div class="optical-field" :class="{ measuring }">
-    <canvas ref="canvas" width="1024" height="1024" @click="click" aria-label="牛顿环数值干涉图，点击选择径向位置" />
+    <canvas ref="canvas" width="1024" height="1024" :data-ready="painted" @click="click" aria-label="牛顿环数值干涉图，点击选择径向位置" />
     <svg viewBox="0 0 100 100" class="field-overlay" aria-hidden="true">
       <g v-if="marks && data.parameters.mode === 'mono'" stroke="#b5d3c3" stroke-width=".12" fill="none" opacity=".5">
         <circle v-for="r in data.rings.filter(r => r.dark && r.order < 10)" :key="r.order" cx="50" cy="50" :r="r.dark! / data.parameters.extent * 50" stroke-dasharray=".7 1" />

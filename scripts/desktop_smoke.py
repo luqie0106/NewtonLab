@@ -64,6 +64,7 @@ def exercise():
           });
           window.clickText = text => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim()===text); if(!b) throw Error('Missing button '+text); b.click(); };
           await waitFor(() => document.querySelector('.optical-field canvas') && document.querySelector('.engine-status').textContent.includes('已连接'));
+          await waitFor(() => document.querySelector('.optical-field canvas').dataset.ready === 'true');
           await document.fonts.ready;
           await new Promise(requestAnimationFrame);
           return true;
@@ -77,9 +78,11 @@ def exercise():
           if(new Set(pixels).size<30) throw Error('No computed image');
           clickText('532');
           await waitFor(() => document.querySelector('.field-label').textContent.includes('532.0') && !document.querySelector('.loading'));
+          await waitFor(() => document.querySelector('.optical-field canvas').dataset.ready === 'true');
           if(document.querySelector('#wavelength input').value !== '532') throw Error('Parameter input mismatch');
           clickText('白光');
           await waitFor(() => document.querySelector('.field-label').textContent.includes('SPECTRAL') && !document.querySelector('.loading'));
+          await waitFor(() => document.querySelector('.optical-field canvas').dataset.ready === 'true');
           return {squareCanvas: true, numericalImage: true, wavelengthInteraction: true, whiteLight: true};
         """)
         snapshot("white-light.png")
@@ -127,6 +130,26 @@ def exercise():
           return true;
         """)
         snapshot("simulation-light.png")
+        rapid = async_js("""
+          const bridge=window.pywebview.api, original=bridge.simulate;
+          let active=0, maximum=0, calls=0;
+          bridge.simulate=async(...args)=>{active++;calls++;maximum=Math.max(maximum,active);try{return await original(...args)}finally{active--}};
+          // Sustained changes arrive while earlier bridge requests are still running.
+          for(let i=0;i<20;i++) {clickText(i%2?'532':'405');await new Promise(r=>setTimeout(r,25));}
+          clickText('632.8');
+          await waitFor(()=>document.querySelector('.field-label').textContent.includes('632.8') && !document.querySelector('.loading') && document.querySelector('.optical-field canvas').dataset.ready==='true');
+          bridge.simulate=original;
+          if(maximum!==1) throw Error('Overlapping simulation requests: '+maximum);
+          if(calls<2 || calls>21) throw Error('Rapid input did not exercise in-flight updates');
+          const p={wavelength:632.8e-9,curvature:1,index:1,gap:0,extent:.003,visibility:1,geometry:'paraxial',mode:'mono'};
+          const expected=await original(p), image=new Image(); image.src=expected.image; await image.decode();
+          const scratch=document.createElement('canvas');scratch.width=scratch.height=1024;
+          const ctx=scratch.getContext('2d');ctx.drawImage(image,0,0);
+          const wanted=ctx.getImageData(0,0,1024,1024).data;
+          const actual=document.querySelector('.optical-field canvas').getContext('2d').getImageData(0,0,1024,1024).data;
+          if(!actual.every((v,i)=>v===wanted[i])) throw Error('Stale image after rapid parameter changes');
+          return {maximumConcurrentSimulations:maximum,rapidInputChanges:21,simulationCalls:calls,latestFramePixelMatch:true};
+        """)
         window.resize(1050, 740)
         async_js("""
           await waitFor(() => window.innerWidth<=1050);
@@ -141,6 +164,7 @@ def exercise():
         results.update(manualReading=True, autoReading=True, linearFit=True, exports=5,
                        validationCases=6, themeSwitch=True, resize=True, renderer="macOS WKWebView",
                        saveDialog="path selection substituted; native dialog UI not automated")
+        results.update(rapid)
         (ARTIFACTS / "desktop-smoke.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
         print(json.dumps(results, indent=2), flush=True)
     except Exception:

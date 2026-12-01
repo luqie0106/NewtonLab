@@ -2,7 +2,7 @@
 
 **牛顿环干涉现象的交互式数值仿真与虚拟测量**
 
-大学物理科创项目的单实验桌面软件。v0.1.0 为可运行原型，围绕牛顿环完成「调参观察 → 虚拟测量 → 拟合反演 → 理论验证」闭环。默认中文，支持深浅主题，运行时无需联网。
+大学物理科创项目的单实验桌面软件。v0.1.1 在首版原型基础上增加 C++ 计算内核，修复调参卡顿；围绕牛顿环完成「调参观察 → 虚拟测量 → 拟合反演 → 理论验证」闭环。默认中文，支持深浅主题，运行时无需联网。
 
 ![NewtonLab 在 macOS 原生 WKWebView 中实际运行](docs/screenshots/simulation-dark.png)
 
@@ -10,7 +10,7 @@
 
 ## 功能
 
-- **干涉仿真**：波长、曲率半径、折射率、中心间隙、视场及可见度联动；球面 / 近轴模型可切换。Python 生成数值光强与颜色，Canvas 显示等比例二维干涉图。
+- **干涉仿真**：波长、曲率半径、折射率、中心间隙、视场及可见度联动；球面 / 近轴模型可切换。Python 生成数值剖面，C++ 执行像素插值，Canvas 异步解码显示等比例二维干涉图。
 - **光学过程**：随曲率、间隙和径向位置联动的 SVG 装置图；厚度、光程差与包含半波损失的相位读数；KaTeX 公式。
 - **白光**：等能光源 E，380–780 nm、5 nm 步长，CIE 1931 色匹配函数解析近似与 sRGB 转换；不是彩虹着色。
 - **虚拟测量**：鼠标选环 → 数值极小值吸附 → 1024 px 双端标尺读数；可控高斯读数噪声；支持自动扫描、级次校正、删除与 CSV 导出。
@@ -28,7 +28,7 @@
 
 ## Windows 下载与运行
 
-在本仓库 **Releases → v0.1.0** 下载 `NewtonLab.exe` 与 `SHA256SUMS.txt`，或从 **Actions → Windows build & release → Artifacts** 下载便携发行文件。
+在本仓库 **Releases → v0.1.1** 下载 `NewtonLab.exe` 与 `SHA256SUMS.txt`，或从 **Actions → Windows build & release → Artifacts** 下载便携发行文件。
 
 1. Windows 10 / 11 x64，安装 **Microsoft Edge WebView2 Evergreen Runtime**（Windows 11 通常已提供）。安装包：https://developer.microsoft.com/microsoft-edge/webview2/
 2. 直接双击 `NewtonLab.exe`。无需安装 Python、Node.js 或开发依赖。首次启动需将内嵌资源解压到系统临时目录，可能需要几秒。
@@ -54,12 +54,14 @@ I_{\rm norm}=\frac{1-V\cos(4\pi nt/\lambda)}2.
 
 ```text
 Vue 3 + TypeScript + Naive UI
-  ├─ Canvas：Python 数值颜色剖面的径向插值
+  ├─ Canvas：异步解码原生计算的 PNG 并显示
   ├─ ECharts：强度、厚度和拟合
   └─ KaTeX：本地公式与字体
             ↕ pywebview JavaScript–Python Bridge（JSON / SI）
-Python + NumPy + SciPy
-  ├─ 薄膜几何、相位、光谱积分
+Python + NumPy + SciPy + C++17 / pybind11
+  ├─ Python：薄膜几何、相位、CIE 色匹配
+  ├─ C++：81 波段光谱积分、1024² 像素插值（释放 GIL）
+  ├─ Pillow：无损 PNG 编码
   └─ 数值极小值、虚拟标尺、线性回归
 ```
 
@@ -67,11 +69,12 @@ Python + NumPy + SciPy
 
 ## macOS 本地开发（Conda）
 
-需要 Conda、Node.js 22+ 和 npm。优先使用已有 Python 3.11 Conda 环境：
+需要 Conda、Node.js 22+、npm 和 Xcode Command Line Tools（C++17 编译器，首次用 `xcode-select --install` 安装）。优先使用已有 Python 3.11 Conda 环境：
 
 ```bash
 conda activate py311  # 换成自己的现有环境名
 python -m pip install -r requirements.txt
+python -m pip install -e .      # 编译 pybind11 扩展；改动 C++ 后重新执行
 cd frontend
 npm ci
 npm run build
@@ -95,22 +98,23 @@ npm run typecheck
 npm run build
 cd ..
 python -m scripts.desktop_smoke # macOS 实际 WKWebView 验收及截图
+python -m scripts.benchmark_ui  # 真实点击到绘制延迟、主线程帧间隔
 ```
 
 桌面验收脚本加载生产构建并调用真实 Python 桥接；自动化导出时只替换系统保存对话框的路径选择。导出的 PNG、CSV、JSON 和验收 JSON 在被 Git 忽略的 `artifacts/` 中。
 
 ## CI、Windows 构建与发布
 
-- `.github/workflows/ci.yml`：main push / PR 时运行 Python 测试、TypeScript 类型检查与前端构建。
+- `.github/workflows/ci.yml`：main push / PR 时编译 C++ 扩展，运行 Python / 原生数值一致性测试、TypeScript 类型检查与前端构建。
 - `.github/workflows/build.yml`：手动触发或 `v*` 标签触发，Windows Server 2022 x64、Python 3.11、Node.js 22；测试后由 PyInstaller 单文件打包。
-- `NewtonLab.spec` 显式包含本地前端资源、pywebview 资源，NumPy / SciPy / WebView2 依赖由标准 hooks 收集。
+- `NewtonLab.spec` 显式包含本地前端资源、pywebview 资源与原生 `_native.pyd`，NumPy / SciPy / Pillow / WebView2 依赖由标准 hooks 收集。
 - `v*` 标签构建通过后创建 GitHub Release，上传 EXE、SHA256、MIT 协议及运行说明。只有 Release job 获得 `contents: write`。
 
-Windows 本地构建：前端构建后，在仓库根目录运行 `python -m PyInstaller --clean --noconfirm NewtonLab.spec`，输出 `dist/NewtonLab.exe`。
+Windows 本地构建：需要 Visual Studio 2022 Build Tools 的 C++ 工作负载与 Windows SDK。安装依赖后执行 `python -m pip install -e .`，构建前端，再在仓库根目录运行 `python -m PyInstaller --clean --noconfirm NewtonLab.spec`，输出 `dist/NewtonLab.exe`。终端用户运行 EXE 不需要编译器。
 
 ## 验收与已知限制
 
-详见 [v0.1.0 验收记录](docs/acceptance.md)。
+详见 [初版物理验收记录](docs/acceptance.md) 与 [v0.1.1 性能重构实测](docs/performance.md)。macOS 同机实测单色切换从 1396 ms 降至 69 ms，白光调参从 1470 ms 降至 71 ms；不是 Windows 性能承诺。
 
 - 物理模型忽略多次反射、玻璃色散、吸收、衍射、有限光源角度和像差；可见度独立指定，并非完整 Fresnel 光学系统。
 - 白光用等能光源 E 与近似色匹配，未模拟显示器校准；有限 5 nm 光谱采样在很大光程差下可能产生残余色纹。白光预设的小视场更适合演示。

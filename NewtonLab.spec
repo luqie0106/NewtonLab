@@ -5,7 +5,7 @@ a = Analysis(
     ['backend/main.py'], pathex=['.'],
     binaries=[],
     datas=[('frontend/dist', 'frontend/dist')] + collect_data_files('webview'),
-    hiddenimports=['webview.platforms.edgechromium', 'webview.platforms.winforms'],
+    hiddenimports=['backend._native', 'webview.platforms.edgechromium', 'webview.platforms.winforms'],
     hookspath=[], hooksconfig={}, runtime_hooks=[], excludes=['pytest', 'tkinter'],
     noarchive=False,
 )

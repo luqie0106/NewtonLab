@@ -1,9 +1,12 @@
 from dataclasses import asdict, replace
 import json
 import math
+import base64
+from io import BytesIO
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from backend.api import Api, measurement_csv
 from backend.physics.model import (Parameters, intensity, numeric_minima, point,
@@ -109,9 +112,11 @@ def test_bridge_json_contract_and_si_units():
     api = Api()
     p = Parameters(wavelength=532e-9, gap=.1e-6, extent=2e-3)
     data = json.loads(json.dumps(api.simulate(asdict(p)), allow_nan=False))
-    assert set(data) == {"parameters", "radiusMax", "rgb", "radius", "intensity", "thickness", "rings", "centerIntensity", "pixelPitch"}
-    assert len(data["rgb"]) == 8193
-    assert data["radiusMax"] == pytest.approx(math.sqrt(2) * .002)
+    assert set(data) == {"parameters", "image", "radius", "intensity", "thickness", "rings", "centerIntensity", "pixelPitch"}
+    assert data["image"].startswith("data:image/png;base64,")
+    image = Image.open(BytesIO(base64.b64decode(data["image"].split(",", 1)[1])))
+    assert image.size == (1024, 1024)
+    assert data["radius"][-1] == pytest.approx(math.sqrt(2) * .002)
     assert data["thickness"][0] == pytest.approx(.1e-6)
     rows = api.auto_measure(asdict(p), 0)
     json.dumps(api.fit(asdict(p), rows, "curvature"), allow_nan=False)

@@ -1,9 +1,11 @@
 """Two-beam reflection interference; all inputs and calculations use SI units."""
 from dataclasses import asdict, dataclass, replace
+from functools import lru_cache
 import math
 
 import numpy as np
 from scipy.signal import find_peaks
+from backend import _native
 
 
 @dataclass(frozen=True)
@@ -73,16 +75,21 @@ def matching_functions(wavelength_nm):
     return np.stack([x, y, z], axis=-1)
 
 
-def spectral_profile(r, p):
-    """Equal-energy illuminant E, 380–780 nm / 5 nm, photopic integration."""
+@lru_cache(maxsize=1)
+def spectral_weights():
     nm = np.arange(380., 781., 5.)
     cmf = matching_functions(nm)
     weights = np.ones(len(nm))
     weights[[0, -1]] = .5  # trapezoidal quadrature
     cmf *= weights[:, None]
+    return nm * 1e-9, cmf
+
+
+def spectral_profile(r, p):
+    """Equal-energy illuminant E, 380–780 nm / 5 nm; native integration."""
+    wavelengths, cmf = spectral_weights()
     opd = 2 * p.index * thickness(r, p)
-    spectrum = (1 - p.visibility * np.cos(2 * np.pi * opd[:, None] / (nm * 1e-9))) / 2
-    xyz = spectrum @ cmf / cmf[:, 1].sum()
+    xyz = _native.integrate_spectrum(np.ascontiguousarray(opd), wavelengths, cmf, p.visibility)
     # XYZ -> linear sRGB; illuminant E is intentionally not adapted to D65.
     matrix = np.array([[3.2406, -1.5372, -.4986], [-.9689, 1.8758, .0415], [.0557, -.204, 1.057]])
     rgb = xyz @ matrix.T
@@ -92,7 +99,7 @@ def spectral_profile(r, p):
     return xyz[:, 1], np.rint(255 * srgb).astype(int)
 
 
-def profile(p, count=8193):
+def radial_profile(p, count=8193):
     r = np.linspace(0, math.sqrt(2) * p.extent, count)
     if p.mode == "white":
         light, rgb = spectral_profile(r, p)
@@ -102,6 +109,12 @@ def profile(p, count=8193):
         base = np.clip(np.array([[3.2406, -1.5372, -.4986], [-.9689, 1.8758, .0415], [.0557, -.204, 1.057]]) @ xyz, 0, None)
         base /= base.max()
         rgb = np.rint(255 * np.clip(light[:, None] * base, 0, 1)**(1 / 2.2)).astype(int)
+    return r, light, rgb.astype(np.uint8)
+
+
+def profile(p, count=8193):
+    """Numeric reference/profile API; desktop transport sends a native raster instead."""
+    r, light, rgb = radial_profile(p, count)
     stride = 8
     return {"parameters": asdict(p), "radiusMax": float(r[-1]), "rgb": rgb.tolist(),
             "radius": r[::stride].tolist(), "intensity": light[::stride].tolist(),
