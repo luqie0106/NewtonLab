@@ -1,0 +1,13 @@
+node_modules/
+frontend/dist/
+dist/
+build/
+.venv/
+.bootstrap/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+.playwright-cli/
+artifacts/
+*.log
